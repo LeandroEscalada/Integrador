@@ -1,0 +1,5 @@
+# SmartRoute IA - dependencias de desarrollo
+# Incluye las de ejecucion:
+-r requirements.txt
+
+pytest==8.3.4

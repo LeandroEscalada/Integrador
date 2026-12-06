@@ -1,0 +1,33 @@
+# Entornos virtuales
+.venv/
+venv/
+env/
+
+# Bytecode y cachés de Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Grafos descargados / cachés de mapas (etapas posteriores)
+data/maps/*
+!data/maps/.gitkeep
+
+# Configuración de editores
+.vscode/
+.idea/
+
+# Sistema operativo
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Streamlit (etapas posteriores)
+.streamlit/secrets.toml
+
+# Reportes de pruebas y cobertura
+.coverage
+htmlcov/
+coverage.xml
