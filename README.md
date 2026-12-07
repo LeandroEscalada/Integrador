@@ -2,27 +2,23 @@
 
 Sistema inteligente de planificación de rutas de distribución urbana mediante
 algoritmos de búsqueda informada y desinformada, sobre una representación en
-grafo de una red vial real.
-
-> **Estado: Etapa 1 completada — núcleo de búsqueda.**
-> La interfaz web, la descarga de mapas reales, el agente completo y la
-> simulación corresponden a etapas posteriores (ver *Estado actual*).
+grafo de una red vial real de OpenStreetMap.
 
 ## Descripción
 
-El sistema permitirá planificar recorridos de entrega sobre la red vial de una
+El sistema permite planificar recorridos de entrega sobre la red vial de una
 ciudad, comparar el comportamiento de cinco algoritmos de búsqueda bajo las
 mismas condiciones y replanificar rutas ante bloqueos simulados de calles.
 
-Se organiza en tres módulos:
+Se organiza en dos módulos:
 
-1. **Planificación inteligente de rutas**: depósito, múltiples entregas, orden
-   automático de visitas y cálculo de caminos con A\*.
+1. **Planificación y simulación inteligente**: depósito, múltiples entregas,
+   orden automático de visitas y cálculo de caminos con A\*, seguido del
+   desplazamiento del vehículo, el bloqueo de calles y el recálculo de la ruta
+   desde la posición actual.
 2. **Comparador de algoritmos**: ejecución de los cinco algoritmos entre un
-   origen y un destino, con tablas y gráficos de distancia, nodos expandidos y
-   tiempo de ejecución.
-3. **Simulación y replanificación**: desplazamiento del vehículo, bloqueo de
-   tramos y recálculo de la ruta desde la posición actual.
+   origen y un destino sobre la red vial real, con tabla, gráficos y mapa
+   comparativo.
 
 ## Objetivo académico
 
@@ -54,32 +50,34 @@ funciones de búsqueda de NetworkX:
 Donde `g(n)` es el costo real acumulado desde el origen y `h(n)` el costo
 estimado hasta el destino.
 
-NetworkX se usa únicamente como estructura de datos del grafo. Sus algoritmos
-de búsqueda aparecen solo en las pruebas automatizadas, como referencia
-independiente para verificar nuestros resultados.
+NetworkX y OSMnx se usan como estructura de datos y para preparar el grafo.
+Las funciones de búsqueda de NetworkX aparecen solo en las pruebas
+automatizadas, como referencia independiente para verificar nuestros
+resultados.
 
 ## Tecnologías
 
-| Tecnología | Uso | Etapa |
+| Tecnología | Versión | Uso |
 | --- | --- | --- |
-| Python 3.13 | Lenguaje principal | 1 |
-| NetworkX 3.4.2 | Representación y manipulación de grafos | 1 |
-| Pytest 8.3.4 | Pruebas automatizadas | 1 |
-| OSMnx | Obtención de redes viales | posterior |
-| OpenStreetMap | Fuente de datos geográficos | posterior |
-| Streamlit | Interfaz web | posterior |
-| Folium + Streamlit-Folium | Mapas interactivos | posterior |
-| Pandas | Presentación de resultados | posterior |
-| Plotly | Gráficos comparativos | posterior |
+| Python | 3.13.7 | Lenguaje principal |
+| NetworkX | 3.4.2 | Representación y manipulación de grafos |
+| OSMnx | 2.2.0 | Obtención de redes viales de OpenStreetMap |
+| Streamlit | 1.68.0 | Interfaz web |
+| Folium | 1.0.0 | Visualización de mapas |
+| Streamlit-Folium | 0.28.1 | Mapas interactivos dentro de Streamlit |
+| Pandas | 3.1.2 | Presentación de resultados |
+| Plotly | 7.2.0 | Gráficos comparativos |
+| Pytest | 8.3.4 | Pruebas automatizadas |
 
-Las dependencias de etapas posteriores están documentadas y comentadas en
-`requirements.txt`; **todavía no se instalan**, para mantener el entorno mínimo.
+Las versiones están fijadas en `requirements.txt` tras verificar su
+instalación conjunta en Windows.
 
 ## Estructura de directorios
 
 ```
 SmartRoute-IA/
-├── app.py                  # Punto de entrada Streamlit (reservado)
+├── app.py                  # Punto de entrada Streamlit
+├── pytest.ini              # Configuración de pruebas y marcadores
 ├── requirements.txt        # Dependencias de ejecución
 ├── requirements-dev.txt    # Dependencias de desarrollo
 ├── README.md
@@ -94,26 +92,33 @@ SmartRoute-IA/
 │   ├── heuristics.py       #   h(n): nula, euclidiana, Haversine, tabulada
 │   └── common.py           #   validaciones, sucesores, métricas, tiempo
 │
-├── core/                   # LÓGICA DE APLICACIÓN (reservado)
-│   ├── graph_manager.py    #   obtención y gestión de grafos viales
-│   ├── agent.py            #   agente inteligente basado en objetivos
-│   ├── planner.py          #   orden de entregas (vecino más cercano)
-│   ├── simulator.py        #   simulación, bloqueos y replanificación
-│   └── metrics.py          #   agregación de métricas comparativas
+├── core/                   # LÓGICA DE APLICACIÓN
+│   ├── graph_manager.py    #   redes viales: descarga, caché, nodo cercano
+│   ├── metrics.py          #   medición y comparación de algoritmos
+│   ├── planner.py          #   orden de entregas: vecino más cercano
+│   ├── agent.py            #   agente basado en objetivos
+│   └── simulator.py        #   simulación, cortes y replanificación
 │
 ├── models/                 # MODELOS DE DATOS
-│   ├── search_result.py    #   SearchResult (implementado)
-│   └── delivery.py         #   punto de entrega (reservado)
+│   ├── search_result.py    #   SearchResult
+│   └── delivery.py         #   Delivery, RouteLeg, RoutePlan
 │
-├── views/                  # PRESENTACIÓN (reservado)
-│   ├── planning.py
-│   ├── comparison.py
-│   └── simulation.py
+├── views/                  # PRESENTACIÓN
+│   ├── shared.py           #   zona global, mensajes, formatos, estilos y confirmación
+│   ├── session_state.py    #   estado de sesión: fases, invalidación, avisos, encuadre
+│   ├── selection.py        #   escenario: depósito, entregas e identidades (A, B, C…)
+│   ├── map_components.py   #   mapa único: colores, marcadores, leyenda, encuadre
+│   ├── operation.py        #   módulo principal y Estado 1 (escenario)
+│   ├── planning.py         #     Estado 2: recorrido planificado
+│   ├── simulation.py       #     Estado 3: simulación y cortes de calle
+│   ├── results.py          #     Estado 4: resultados
+│   └── comparison.py       #   comparador de algoritmos
 │
-├── data/maps/              # Caché de grafos descargados (etapa posterior)
+├── .streamlit/config.toml  # Color principal (el rojo queda para error y borrado)
+├── data/maps/              # Caché de grafos (.graphml) y de respuestas OSM
 ├── tests/                  # Pruebas automatizadas
 ├── examples/
-│   └── demo_search.py      # Demostración por consola
+│   └── demo_search.py      # Demostración por consola, sin interfaz
 ├── assets/
 └── docs/
     └── architecture.md
@@ -148,92 +153,61 @@ ejecución para el usuario actual:
 Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
 ```
 
-## Ejecutar las pruebas
+> La instalación de OSMnx arrastra GeoPandas, Shapely, PyProj y pyogrio. Si
+> falla, conviene instalarlo solo (`pip install osmnx`) para aislar el error
+> antes de continuar.
 
-Con el entorno virtual activado, desde la raíz del proyecto:
-
-```powershell
-python -m pytest
-```
-
-Para ver el detalle de cada prueba:
+## Ejecutar la aplicación web
 
 ```powershell
-python -m pytest -v
+streamlit run app.py
 ```
 
-## Ejecutar la demostración inicial
+Se abre en `http://localhost:8501`. La zona de trabajo se elige una sola vez
+en la barra lateral y vale para los dos módulos. Si la zona no está
+descargada, la aplicación pide confirmación: **la primera descarga tarda
+varios minutos** (209 s en el Obelisco, 438 s en Rosario) y durante ese tiempo
+la página no responde; después se lee de la caché local en milisegundos.
+Cambiar de zona con trabajo en curso también pide confirmación.
 
-```powershell
-python examples/demo_search.py
-```
+### Planificación y simulación inteligente
 
-La demostración ejecuta los cinco algoritmos sobre el grafo dirigido de
-ejemplo (S, A, B, C, D, M) y muestra una tabla comparativa con distancia
-recorrida, cantidad de saltos, nodos expandidos, tiempo de ejecución, camino
-encontrado y orden de expansión.
+Un solo mapa (70 % del ancho) y un panel lateral que cambia según el estado:
 
-Resultado esperado entre `S` y `M`:
+1. **Escenario.** El primer clic ubica el depósito y los siguientes agregan
+   entregas, identificadas con una letra fija (A, B, C…) que no cambia al
+   quitar otras. El panel indica qué hará el próximo clic y qué dato falta
+   para planificar; «Borrar todo» pide confirmación. Un clic a más de 120 m de
+   la intersección más cercana se rechaza con un aviso.
+2. **Planificación.** Se calcula el recorrido una sola vez: estado, distancia
+   planificada, entregas alcanzables y orden de visita (1, 2, 3…, distinto de
+   la letra). El mapa marca el sentido de marcha y permite ver un tramo por
+   vez. El análisis técnico, con la comparación contra el óptimo, queda en un
+   desplegable.
+3. **Simulación.** Usa exactamente el recorrido planificado, sin volver a
+   calcularlo. Muestra entregas completadas y distancia recorrida, pendiente y
+   total prevista. Los controles se agrupan en **Desplazamiento** (próxima
+   parada, una calle, completar), **Modificación del entorno** y **Gestión del
+   reparto**. «Seleccionar calle para cortar» está apagado por defecto (así el
+   mapa se mueve sin cortar nada); encendido, un clic resalta las calles que se
+   cortarían, indica si afectan al recorrido pendiente y espera confirmación.
+   Las calles cortadas se pueden liberar y el recorrido original se puede
+   ocultar. Reiniciar con avances o cortes pide confirmación.
+4. **Resultados.** Distingue reparto completo, entregas completas sin el
+   regreso pedido y reparto incompleto. Muestra distancia planificada y
+   recorrida, entregas y, solo cuando son comparables, la diferencia en metros
+   y porcentaje con un gráfico de barras.
 
-| Algoritmo | Distancia | Saltos | Nodos expandidos | Camino |
-| --- | ---: | ---: | ---: | --- |
-| BFS | 1300 m | 3 | 5 | S → A → C → M |
-| DFS | 1300 m | 3 | 3 | S → A → C → M |
-| Dijkstra | **900 m** | 4 | 5 | S → A → B → D → M |
-| Voraz | 1000 m | 3 | 3 | S → B → D → M |
-| A\* | **900 m** | 4 | 4 | S → A → B → D → M |
+Cambiar el escenario descarta el recorrido y la simulación (con confirmación
+cuando hay trabajo en curso).
 
-El ejemplo muestra dos resultados centrales del trabajo: el camino con menos
-conexiones (BFS, 3 saltos y 1300 m) no es el de menor distancia, y A\* alcanza
-el mismo óptimo que Dijkstra expandiendo menos nodos gracias a la heurística.
+### Comparador de algoritmos
 
-## Uso del núcleo desde código
-
-```python
-import networkx as nx
-from algoritmos import astar
-from algoritmos.heuristics import haversine_distance
-
-grafo = nx.MultiDiGraph()
-grafo.add_node(1, x=-58.3816, y=-34.6037)   # x = longitud, y = latitud
-grafo.add_node(2, x=-58.3700, y=-34.6090)
-grafo.add_edge(1, 2, key=0, length=1580.0)  # length en metros
-
-resultado = astar(grafo, 1, 2, haversine_distance)
-print(resultado.camino, resultado.distancia_metros, resultado.nodos_expandidos)
-```
-
-Los cinco algoritmos comparten la firma
-`algoritmo(grafo, origen, destino, heuristic=None)` y devuelven un
-`SearchResult` con: `algoritmo`, `encontrado`, `camino`, `aristas`,
-`distancia_metros`, `nodos_expandidos`, `tiempo_ms`, `orden_expansion` y
-`mensaje`. Cuando no existe camino, `encontrado = False`, `camino = []` y
-`distancia_metros = None` (nunca `0.0`).
-
-## Estado actual del desarrollo
-
-### Implementado (Etapa 1)
-
-- [x] Estructura del proyecto y entorno virtual
-- [x] Modelo `SearchResult` con validación de coherencia de métricas
-- [x] Utilidades comunes: validaciones, sucesores, pesos, reconstrucción, tiempo
-- [x] BFS, DFS, Dijkstra, búsqueda voraz y A\* implementados manualmente
-- [x] Heurísticas: nula, euclidiana, Haversine y tabulada
-- [x] Verificación de consistencia/admisibilidad de heurísticas
-- [x] Soporte de `DiGraph` y `MultiDiGraph` con aristas paralelas
-- [x] 130 pruebas automatizadas (todas superadas)
-- [x] Demostración comparativa por consola
-
-### Pendiente (etapas posteriores)
-
-- [ ] Descarga de redes viales reales con OSMnx (`core/graph_manager.py`)
-- [ ] Agente inteligente basado en objetivos (`core/agent.py`)
-- [ ] Orden de entregas con vecino más cercano (`core/planner.py`)
-- [ ] Simulación del vehículo y bloqueo de tramos (`core/simulator.py`)
-- [ ] Métricas agregadas con múltiples ejecuciones (`core/metrics.py`)
-- [ ] Interfaz web con Streamlit y mapas con Folium (`views/`, `app.py`)
-
-## Documentación
-
-- [`docs/architecture.md`](docs/architecture.md): arquitectura en capas,
-  responsabilidades y decisiones de diseño.
+Ejecuta BFS, DFS, Dijkstra, búsqueda voraz y A\* entre dos puntos elegidos
+con clics (**modo libre**) o sobre un tramo del recorrido planificado (**modo
+tramo**). Se elige qué algoritmo resaltar, se pueden superponer los demás y
+mostrar los nodos expandidos. Los empates se informan como empates, los
+resultados se descartan si cambian los parámetros (incluidas las
+repeticiones) y la tabla se exporta a CSV. Cada recorrido tiene color y trazo
+propios, y el «tiempo de cómputo» se distingue del tiempo de viaje de un
+vehículo, que la aplicación no estima.

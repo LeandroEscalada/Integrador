@@ -153,3 +153,54 @@ def test_is_consistent_exige_h_cero_en_el_objetivo(grafo_ejemplo):
         {"S": 700, "A": 500, "B": 400, "C": 500, "D": 300, "M": 50}
     )
     assert not is_consistent(grafo_ejemplo, con_objetivo_no_nulo, "M")
+
+
+# --------------------------------------------------------------------------- #
+# Heurística escalada (corrección de admisibilidad)
+# --------------------------------------------------------------------------- #
+def test_escalar_por_uno_devuelve_la_misma_heuristica():
+    from algoritmos.heuristics import haversine_distance, scaled_heuristic
+
+    assert scaled_heuristic(haversine_distance, 1.0) is haversine_distance
+
+
+@pytest.mark.parametrize("factor", [0.0, -0.5, 1.5])
+def test_un_factor_fuera_de_rango_es_un_error(factor):
+    from algoritmos.heuristics import haversine_distance, scaled_heuristic
+
+    with pytest.raises(ValueError):
+        scaled_heuristic(haversine_distance, factor)
+
+
+def test_escalar_recupera_la_admisibilidad_y_la_optimalidad():
+    """Una arista más corta que la línea recta engaña a Haversine sin escalar."""
+    from algoritmos.astar import astar
+    from algoritmos.dijkstra import dijkstra
+    from algoritmos.heuristics import (
+        haversine_distance,
+        haversine_meters,
+        is_consistent,
+        scaled_heuristic,
+    )
+
+    grafo = nx.MultiDiGraph()
+    coordenadas = {"S": (0.0, 0.0), "A": (0.0, 0.01), "M": (0.0, 0.02), "B": (0.005, 0.01)}
+    for nodo, (lat, lon) in coordenadas.items():
+        grafo.add_node(nodo, x=lon, y=lat)
+
+    def recta(a, b):
+        (la1, lo1), (la2, lo2) = coordenadas[a], coordenadas[b]
+        return haversine_meters(la1, lo1, la2, lo2)
+
+    # S -> A tiene un length de la mitad de la línea recta (dato defectuoso).
+    grafo.add_edge("S", "A", key=0, length=recta("S", "A") * 0.5)
+    grafo.add_edge("A", "M", key=0, length=recta("A", "M"))
+    grafo.add_edge("S", "B", key=0, length=recta("S", "B"))
+    grafo.add_edge("B", "M", key=0, length=recta("B", "M"))
+
+    assert not is_consistent(grafo, haversine_distance, "M")
+    corregida = scaled_heuristic(haversine_distance, 0.5)
+    assert is_consistent(grafo, corregida, "M")
+    assert astar(grafo, "S", "M", corregida).distancia_metros == pytest.approx(
+        dijkstra(grafo, "S", "M").distancia_metros
+    )

@@ -1,14 +1,21 @@
 # SmartRoute IA - dependencias de ejecucion
 #
-# Etapa 1 (nucleo de busqueda). Unica dependencia necesaria hoy:
+# Versiones fijadas tras verificar su instalacion conjunta en Windows con
+# Python 3.13.7. Todas las dependencias listadas estan instaladas y en uso.
+
+# --- Nucleo de inteligencia artificial (Etapa 1) ---
 # NetworkX se usa SOLO como estructura de datos de grafos; los algoritmos
 # de busqueda estan implementados manualmente en el paquete algoritmos/.
 networkx==3.4.2
 
-# --- Etapas posteriores (NO instalar todavia) ---
-# osmnx==2.0.1            # obtencion de redes viales de OpenStreetMap
-# streamlit==1.41.1       # interfaz web
-# folium==0.19.4          # visualizacion de mapas
-# streamlit-folium==0.24.0 # integracion de mapas interactivos en Streamlit
-# pandas==2.2.3           # procesamiento y presentacion de resultados
-# plotly==5.24.1          # graficos comparativos
+# --- Capa de datos geograficos (Etapa 2) ---
+# OSMnx obtiene las redes viales de OpenStreetMap. Arrastra GeoPandas,
+# Shapely, PyProj, pyogrio, NumPy y requests.
+osmnx==2.2.0
+
+# --- Presentacion y resultados (Etapa 2) ---
+streamlit==1.68.0        # interfaz web
+folium==1.0.0            # visualizacion de mapas
+streamlit-folium==0.28.1 # integracion de mapas interactivos en Streamlit
+pandas==3.1.2            # procesamiento y presentacion de resultados
+plotly==7.2.0            # graficos comparativos

@@ -134,6 +134,26 @@ def _best_parallel_edge(
     return mejor_clave, mejor_peso
 
 
+def edge_weight(
+    graph: nx.Graph, origen: NodeId, destino: NodeId, clave: EdgeKey = None
+) -> float:
+    """Peso de una arista concreta, identificada por su clave.
+
+    A diferencia de :func:`_best_parallel_edge`, que elige entre las aristas
+    paralelas, aquí la arista ya está decidida: es la que un algoritmo
+    recorrió y guardó en el resultado. Se usa para avanzar por el camino paso
+    a paso sin volver a elegir.
+
+    Raises:
+        KeyError: Si la arista no existe en el grafo.
+        ValueError: Si su peso es inválido.
+    """
+    datos = graph[origen][destino]
+    if graph.is_multigraph():
+        datos = datos[clave]
+    return read_weight(datos, origen, destino, clave)
+
+
 def successors(graph: nx.Graph, nodo: NodeId) -> list[Successor]:
     """Devuelve los sucesores de un nodo respetando el sentido de circulación.
 

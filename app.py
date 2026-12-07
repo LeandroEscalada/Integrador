@@ -1,7 +1,71 @@
 """Punto de entrada de la interfaz web (Streamlit) de SmartRoute IA.
 
-Reservado para una etapa posterior. En la etapa actual el núcleo de búsqueda
-se ejecuta sin interfaz gráfica:
+Capa de presentación: navegación entre los dos módulos y configuración
+geográfica global. Toda la lógica vive en ``core/`` y todos los algoritmos en
+``algoritmos/``.
 
-    python examples/demo_search.py
+Los tres módulos de la consigna se reparten así:
+
+* **Planificación y simulación inteligente** (``views.operation``): integra
+  la planificación del reparto (consigna, módulo 1) y la simulación con
+  replanificación (módulo 3) en un único flujo de cuatro estados, porque
+  comparten el escenario y la simulación debe ejecutar el plan ya calculado.
+* **Comparador de algoritmos** (``views.comparison``): módulo 2.
+
+Uso:
+    streamlit run app.py
 """
+
+from __future__ import annotations
+
+import streamlit as st
+
+from views import comparison, operation, shared
+
+# Nombre visible -> función que dibuja la vista.
+MODULOS = {
+    "Planificación y simulación": operation.render,
+    "Comparador de algoritmos": comparison.render,
+}
+
+
+def main() -> None:
+    """Configura la página, la zona de trabajo y dibuja el módulo elegido."""
+    st.set_page_config(
+        page_title="SmartRoute IA",
+        page_icon="🚚",
+        layout="wide",
+    )
+
+    shared.estilos()
+
+    st.sidebar.title("SmartRoute IA")
+    st.sidebar.caption(
+        "Planificación de rutas de distribución urbana con algoritmos de búsqueda."
+    )
+    # Clave fija: el módulo elegido se conserva entre ejecuciones, y cambiar
+    # de módulo no borra el estado del otro (vive en claves propias).
+    eleccion = st.sidebar.radio("Módulo", list(MODULOS), key="app_modulo")
+    st.sidebar.divider()
+
+    red = shared.configurar_zona()
+
+    st.sidebar.divider()
+    st.sidebar.caption(
+        "Trabajo integrador · Inteligencia Artificial y Sistemas Expertos\n\n"
+        "Datos viales: OpenStreetMap vía OSMnx."
+    )
+
+    if red is None:
+        st.title("SmartRoute IA")
+        shared.mensaje(
+            "info",
+            "Elegí una zona de trabajo en la barra lateral y cargala para comenzar.",
+        )
+        return
+
+    MODULOS[eleccion](red)
+
+
+if __name__ == "__main__":
+    main()

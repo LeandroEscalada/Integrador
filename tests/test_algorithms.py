@@ -14,7 +14,7 @@ import networkx as nx
 import pytest
 
 from algoritmos import ALGORITHMS, astar, bfs, dfs, dijkstra, greedy
-from algoritmos.common import path_distance, validate_graph_weights
+from algoritmos.common import edge_weight, path_distance, validate_graph_weights
 from algoritmos.heuristics import (
     euclidean_distance,
     haversine_distance,
@@ -428,3 +428,44 @@ def test_todos_funcionan_sobre_multidigraph_geografico(grafo_geografico, algorit
     assert resultado.encontrado, nombre
     verificar_camino_valido(grafo_geografico, resultado, "N1", "N3")
     assert math.isfinite(resultado.distancia_metros)
+
+
+# --------------------------------------------------------------------------- #
+# Peso de una arista concreta (avance calle por calle del Módulo 3)
+# --------------------------------------------------------------------------- #
+def test_edge_weight_lee_la_arista_paralela_indicada(grafo_aristas_paralelas):
+    """A diferencia de los sucesores, acá la arista ya está elegida.
+
+    Al avanzar paso a paso hay que leer el peso de la arista que el algoritmo
+    efectivamente recorrió, no volver a elegir la más corta entre las
+    paralelas: si no, la distancia recorrida no coincidiría con la planificada.
+    """
+    assert edge_weight(grafo_aristas_paralelas, 1, 2, 0) == 500.0
+    assert edge_weight(grafo_aristas_paralelas, 1, 2, 1) == 200.0
+
+
+def test_edge_weight_en_un_grafo_no_multiple(grafo_ejemplo):
+    assert edge_weight(grafo_ejemplo, "S", "A") == 300.0
+    assert edge_weight(grafo_ejemplo, "S", "A", None) == 300.0
+
+
+def test_edge_weight_rechaza_una_arista_inexistente(grafo_ejemplo):
+    with pytest.raises(KeyError):
+        edge_weight(grafo_ejemplo, "S", "M")
+
+
+def test_edge_weight_rechaza_un_peso_invalido(grafo_peso_negativo):
+    with pytest.raises(ValueError, match="negativo"):
+        edge_weight(grafo_peso_negativo, "A", "B")
+
+
+def test_la_suma_de_los_pesos_es_la_distancia_del_camino(grafo_ejemplo, algoritmo):
+    """Verificación cruzada: recorrer arista por arista da lo mismo."""
+    nombre, funcion = algoritmo
+    resultado = funcion(grafo_ejemplo, "S", "M")
+    if not resultado.encontrado:
+        pytest.skip(f"{nombre} no encontró camino en este grafo.")
+    suma = sum(
+        edge_weight(grafo_ejemplo, *arista) for arista in resultado.aristas
+    )
+    assert suma == pytest.approx(resultado.distancia_metros)

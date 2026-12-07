@@ -1,0 +1,4 @@
+# Los botones principales usan el azul de la aplicación; el rojo queda
+# reservado para errores, calles cortadas y acciones destructivas.
+[theme]
+primaryColor = "#1f6fb2"

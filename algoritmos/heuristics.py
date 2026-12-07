@@ -86,6 +86,32 @@ def haversine_distance(graph: nx.Graph, nodo: NodeId, objetivo: NodeId) -> float
     return haversine_meters(lat1, lon1, lat2, lon2)
 
 
+def scaled_heuristic(base: Heuristic, factor: float) -> Heuristic:
+    """Devuelve la heurística ``factor * base(n)``.
+
+    Es la corrección que se aplica cuando la verificación de admisibilidad
+    detecta aristas cuyo ``length`` es menor que la línea recta (datos de OSM
+    con longitudes redondeadas o geometrías simplificadas). Si ``r`` es la
+    peor relación ``length / línea recta`` del grafo, todo camino cuesta al
+    menos ``r`` veces la suma de sus líneas rectas y, por la desigualdad
+    triangular, al menos ``r * haversine(n, objetivo)``. Escalar por ``r``
+    recupera entonces la admisibilidad (y también la consistencia), a costa
+    de una heurística algo menos informada.
+
+    Raises:
+        ValueError: Si el factor no está en el intervalo (0, 1].
+    """
+    if not 0.0 < factor <= 1.0:
+        raise ValueError(f"El factor de corrección debe estar en (0, 1]: {factor}.")
+    if factor == 1.0:
+        return base
+
+    def heuristica(graph: nx.Graph, nodo: NodeId, objetivo: NodeId) -> float:
+        return factor * base(graph, nodo, objetivo)
+
+    return heuristica
+
+
 # --------------------------------------------------------------------------- #
 # Heurística tabulada
 # --------------------------------------------------------------------------- #

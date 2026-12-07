@@ -212,6 +212,87 @@ def grafo_peso_no_numerico() -> nx.DiGraph:
 
 
 # --------------------------------------------------------------------------- #
+# Grafos de reparto (Módulo 1)
+# --------------------------------------------------------------------------- #
+# Cadena de intersecciones sobre una recta, con el depósito en el medio:
+#
+#   B --- F1 --- D --- A --- F2 --- F3 --- F4 --- C
+#  -200  -100     0   +100  +200   +300   +400  +500
+#
+# Cada tramo mide 100 m y se recorre en los dos sentidos. Las coordenadas son
+# cartesianas (y = 0), de modo que la distancia euclidiana coincide exactamente
+# con la distancia por la cadena: la heurística resulta admisible y exacta.
+#
+# Está construido para que la heurística del vecino más cercano **falle**:
+# desde el depósito lo más cerca es A (100 m), pero conviene arrancar por B.
+POSICIONES_REPARTO: dict[str, int] = {
+    "B": -200,
+    "F1": -100,
+    "D": 0,
+    "A": 100,
+    "F2": 200,
+    "F3": 300,
+    "F4": 400,
+    "C": 500,
+}
+
+# Resultados calculados a mano para depósito D y entregas A, B, C.
+# Vecino más cercano: A (100) -> B (300) -> C (700) = 1100 m; con regreso 1600.
+# Óptimo real:        B (200) -> A (300) -> C (400) =  900 m; con regreso 1400.
+REPARTO_VECINO_CERCANO = ["A", "B", "C"]
+REPARTO_DISTANCIA_VECINO = 1100.0
+REPARTO_DISTANCIA_VECINO_CON_REGRESO = 1600.0
+REPARTO_DISTANCIA_OPTIMA = 900.0
+REPARTO_DISTANCIA_OPTIMA_CON_REGRESO = 1400.0
+
+
+@pytest.fixture
+def grafo_reparto() -> nx.MultiDiGraph:
+    """Cadena bidireccional con coordenadas cartesianas, para planificar."""
+    grafo = nx.MultiDiGraph()
+    orden = sorted(POSICIONES_REPARTO, key=lambda nodo: POSICIONES_REPARTO[nodo])
+    for nodo in orden:
+        grafo.add_node(nodo, x=float(POSICIONES_REPARTO[nodo]), y=0.0)
+    for anterior, siguiente in zip(orden, orden[1:]):
+        distancia = float(
+            POSICIONES_REPARTO[siguiente] - POSICIONES_REPARTO[anterior]
+        )
+        grafo.add_edge(anterior, siguiente, key=0, length=distancia)
+        grafo.add_edge(siguiente, anterior, key=0, length=distancia)
+    return grafo
+
+
+@pytest.fixture
+def grafo_reparto_una_via() -> nx.MultiDiGraph:
+    """Ciclo de mano única: la matriz de distancias es asimétrica.
+
+    D -> P1 -> P2 -> P3 -> D, cada tramo de 100 m. Ir de D a P3 cuesta 300 m,
+    pero volver de P3 a D cuesta 100 m: es el caso que vuelve insuficiente la
+    distancia en línea recta para decidir el orden de las visitas.
+    """
+    grafo = nx.MultiDiGraph()
+    ciclo = ["D", "P1", "P2", "P3"]
+    for indice, nodo in enumerate(ciclo):
+        angulo = 2 * math.pi * indice / len(ciclo)
+        grafo.add_node(nodo, x=math.cos(angulo) * 50, y=math.sin(angulo) * 50)
+    for nodo, siguiente in zip(ciclo, ciclo[1:] + ciclo[:1]):
+        grafo.add_edge(nodo, siguiente, key=0, length=100.0)
+    return grafo
+
+
+@pytest.fixture
+def grafo_reparto_con_isla() -> nx.MultiDiGraph:
+    """Cadena de reparto más un nodo aislado, inalcanzable por definición."""
+    grafo = nx.MultiDiGraph()
+    for nodo, posicion in [("D", 0), ("A", 100)]:
+        grafo.add_node(nodo, x=float(posicion), y=0.0)
+    grafo.add_edge("D", "A", key=0, length=100.0)
+    grafo.add_edge("A", "D", key=0, length=100.0)
+    grafo.add_node("ISLA", x=9000.0, y=0.0)
+    return grafo
+
+
+# --------------------------------------------------------------------------- #
 # Parametrización común
 # --------------------------------------------------------------------------- #
 @pytest.fixture(params=list(ALGORITHMS.items()), ids=list(ALGORITHMS))
