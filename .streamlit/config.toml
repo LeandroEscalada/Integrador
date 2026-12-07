@@ -1,4 +1,9 @@
 # Los botones principales usan el azul de la aplicación; el rojo queda
 # reservado para errores, calles cortadas y acciones destructivas.
-[theme]
+# Se define por separado para claro y oscuro: un [theme] con opciones sueltas
+# fija el tema claro y anula el modo oscuro del sistema.
+[theme.light]
+primaryColor = "#1f6fb2"
+
+[theme.dark]
 primaryColor = "#1f6fb2"

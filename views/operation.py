@@ -295,4 +295,5 @@ def render(red: RedCargada) -> None:
     elif fase == ss.SIMULACION_EN_CURSO:
         sim_view.bitacora(simulacion)
     elif fase == ss.RESULTADOS:
+        results.orden_de_visita(red, simulacion)
         results.detalle(red, simulacion)

@@ -276,3 +276,51 @@ def test_las_flechas_no_interceptan_los_clics(plan, grafo_reparto):
     marcadores = [m for m in mapa._children.values() if isinstance(m, folium.Marker)]
     assert marcadores
     assert all(m.options["interactive"] is False for m in marcadores)
+
+LETRAS_ORDEN = {"a": "A", "b": "B", "c": "C", "x": "AA"}
+
+
+def conclusiones(realizado, inalcanzables=(), pendientes=(), falta_regreso=False):
+    return " ".join(
+        results.interpretar(
+            ["a", "b", "c", "d"], realizado, "d", list(inalcanzables),
+            list(pendientes), falta_regreso, LETRAS_ORDEN,
+        )
+    )
+
+
+def test_secuencias_identicas():
+    texto = conclusiones(["a", "b", "c", "d"])
+    assert texto == "El orden realizado coincide con el planificado."
+
+
+def test_omitir_una_entrega_no_es_cambiar_el_orden():
+    assert results.comparar_ordenes(["a", "b", "c"], ["a", "c"], "d") == ([], ["b"])
+    texto = conclusiones(["a", "c", "d"], inalcanzables=["b"])
+    assert "Entregas inalcanzables: B." in texto
+    assert "conservaron su orden relativo" in texto
+    assert "alteró" not in texto and "coincide" not in texto
+
+
+def test_un_orden_modificado_se_informa():
+    movidas, omitidas = results.comparar_ordenes(["a", "b", "c"], ["b", "c", "a"], "d")
+    assert movidas == ["a"] and omitidas == []
+    assert "alteró la secuencia de visita" in conclusiones(["b", "c", "a", "d"])
+
+
+def test_sin_regreso_al_deposito_se_informa_junto_con_lo_demas():
+    texto = conclusiones(["b", "a"], inalcanzables=["c"], falta_regreso=True)
+    assert "regreso obligatorio" in texto
+    assert "alteró" in texto and "inalcanzables: C" in texto
+
+
+def test_los_bloques_muestran_estados_e_identificadores_largos():
+    salida = results.html_comparacion(
+        ["a", "x", "c", "d"], ["x", "a"], "d", total=3, completadas=2,
+        inalcanzables=["c"], pendientes=[], falta_regreso=True,
+        letras=LETRAS_ORDEN, lugares={},
+    )
+    assert ">AA" in salida and "<s>C</s>" in salida
+    assert "✕" in salida and "⇄" in salida
+    assert "flex-wrap:wrap" in salida and "overflow-x" not in salida
+    assert "\n" not in salida

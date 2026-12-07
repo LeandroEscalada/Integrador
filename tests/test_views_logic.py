@@ -216,8 +216,7 @@ def test_las_secuencias_original_y_realizada(grafo_reparto):
     sim = Simulation(agente)
     sim.iniciar()
     sim.completar()
-    assert results.secuencia_original(sim, LETRAS) == "A → B → C → Depósito"
-    assert results.secuencia_realizada(sim, LETRAS) == "A → B → C → Depósito"
+    assert results.secuencias(sim) == (["A", "B", "C", "D"], ["A", "B", "C", "D"])
 
 
 def test_la_bitacora_se_convierte_en_tabla(grafo_reparto):

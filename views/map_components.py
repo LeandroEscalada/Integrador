@@ -516,7 +516,9 @@ def _muestra(tipo: str, color: str) -> str:
     if tipo == "cuadrado":
         return (
             f'<span style="display:inline-block;width:12px;height:12px;'
-            f'background:{color};vertical-align:middle;"></span>'
+            # El borde claro lo mantiene visible sobre el fondo oscuro.
+            f'background:{color};border:1px solid #9aa5b1;'
+            'vertical-align:middle;"></span>'
         )
     if tipo == "rombo":
         return (
