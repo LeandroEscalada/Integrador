@@ -95,6 +95,7 @@ SmartRoute-IA/
 ├── core/                   # LÓGICA DE APLICACIÓN
 │   ├── graph_manager.py    #   redes viales: descarga, caché, nodo cercano
 │   ├── metrics.py          #   medición y comparación de algoritmos
+│   ├── search_tree.py      #   árbol de búsqueda: niveles, costos y posiciones
 │   ├── planner.py          #   orden de entregas: vecino más cercano
 │   ├── agent.py            #   agente basado en objetivos
 │   └── simulator.py        #   simulación, cortes y replanificación
@@ -108,11 +109,13 @@ SmartRoute-IA/
 │   ├── session_state.py    #   estado de sesión: fases, invalidación, avisos, encuadre
 │   ├── selection.py        #   escenario: depósito, entregas e identidades (A, B, C…)
 │   ├── map_components.py   #   mapa único: colores, marcadores, leyenda, encuadre
+│   ├── zone_preview.py     #   vista previa de la zona y elección del centro con un clic
 │   ├── operation.py        #   módulo principal y Estado 1 (escenario)
 │   ├── planning.py         #     Estado 2: recorrido planificado
 │   ├── simulation.py       #     Estado 3: simulación y cortes de calle
 │   ├── results.py          #     Estado 4: resultados
-│   └── comparison.py       #   comparador de algoritmos
+│   ├── comparison.py       #   comparador de algoritmos
+│   └── search_trees.py     #     dibujo de los árboles de búsqueda
 │
 ├── .streamlit/config.toml  # Color principal (el rojo queda para error y borrado)
 ├── data/maps/              # Caché de grafos (.graphml) y de respuestas OSM
@@ -164,11 +167,16 @@ streamlit run app.py
 ```
 
 Se abre en `http://localhost:8501`. La zona de trabajo se elige una sola vez
-en la barra lateral y vale para los dos módulos. Si la zona no está
-descargada, la aplicación pide confirmación: **la primera descarga tarda
-varios minutos** (209 s en el Obelisco, 438 s en Rosario) y durante ese tiempo
-la página no responde; después se lee de la caché local en milisegundos.
-Cambiar de zona con trabajo en curso también pide confirmación.
+en la barra lateral y vale para los dos módulos. Hay zonas predefinidas (entre
+ellas Apóstoles y Posadas, Misiones) y la opción **Personalizada**, en la que
+un clic sobre el mapa completa la latitud y la longitud del centro. Al elegir
+una zona, el mapa se traslada a ella.
+
+Si la zona no está descargada, se muestra su área sobre el mapa y la
+aplicación pide confirmación: **la primera descarga tarda varios minutos**
+(209 s en el Obelisco, 438 s en Rosario) y durante ese tiempo la página no
+responde; después se lee de la caché local en milisegundos. Cambiar de zona
+con trabajo en curso también pide confirmación.
 
 ### Planificación y simulación inteligente
 
@@ -178,7 +186,9 @@ Un solo mapa (70 % del ancho) y un panel lateral que cambia según el estado:
    entregas, identificadas con una letra fija (A, B, C…) que no cambia al
    quitar otras. El panel indica qué hará el próximo clic y qué dato falta
    para planificar; «Borrar todo» pide confirmación. Un clic a más de 120 m de
-   la intersección más cercana se rechaza con un aviso.
+   la intersección más cercana se rechaza con un aviso. El mapa marca con un
+   recuadro punteado el límite de la zona, sombrea lo que queda fuera y no
+   admite puntos allí.
 2. **Planificación.** Se calcula el recorrido una sola vez: estado, distancia
    planificada, entregas alcanzables y orden de visita (1, 2, 3…, distinto de
    la letra). El mapa marca el sentido de marcha y permite ver un tramo por
@@ -210,4 +220,13 @@ mostrar los nodos expandidos. Los empates se informan como empates, los
 resultados se descartan si cambian los parámetros (incluidas las
 repeticiones) y la tabla se exporta a CSV. Cada recorrido tiene color y trazo
 propios, y el «tiempo de cómputo» se distingue del tiempo de viaje de un
-vehículo, que la aplicación no estima.
+vehículo, que la aplicación no estima. El mapa marca el límite de la zona igual
+que en el módulo principal.
+
+Debajo de la tabla se dibuja el **árbol de búsqueda** de cada algoritmo, uno
+por pestaña: la raíz es el origen, cada nodo cuelga del nodo desde el que se lo
+alcanzó y el camino solución aparece resaltado. Se puede ver completo o solo
+las primeras 15, 40 o 100 expansiones, y al pasar el cursor sobre un nodo se
+muestran sus calles, la profundidad y g(n) (más h(n) en la búsqueda voraz y
+h(n) y f(n) en A\*). Para analizar un reparto ya simulado se usa el modo tramo,
+que busca sobre la red original, sin las calles cortadas.

@@ -98,12 +98,13 @@ class Zone:
         return f"{base}_{coordenadas}_{self.radio_m}m_{self.network_type}"
 
 
-# Zonas de ejemplo para que la demostración funcione sin configurar nada.
+# Zonas de ejemplo para que la demostración funcione sin configurar nada. La
+# primera es la que aparece elegida al abrir la aplicación.
 ZONAS_PREDEFINIDAS: dict[str, Zone] = {
+    "Apóstoles - Misiones": Zone("Apóstoles - Misiones", -27.9141, -55.7549),
+    "Posadas - Misiones": Zone("Posadas - Misiones", -27.3665, -55.8941),
     "Buenos Aires - Obelisco": Zone("Buenos Aires - Obelisco", -34.6037, -58.3816),
     "Córdoba - Centro": Zone("Córdoba - Centro", -31.4201, -64.1888),
-    "Rosario - Centro": Zone("Rosario - Centro", -32.9468, -60.6393),
-    "Mendoza - Centro": Zone("Mendoza - Centro", -32.8895, -68.8458),
 }
 
 

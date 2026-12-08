@@ -83,5 +83,5 @@ def dfs(
                 pila.append(sucesor.nodo)
 
     return build_not_found_result(
-        ALGORITHM_NAME, orden_expansion, inicio_ns, origen, destino
+        ALGORITHM_NAME, orden_expansion, inicio_ns, origen, destino, predecesores
     )

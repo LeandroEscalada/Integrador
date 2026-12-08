@@ -239,6 +239,22 @@ def path_distance(graph: nx.Graph, camino: Iterable[NodeId]) -> float:
     return total
 
 
+def search_tree_edges(
+    predecesores: Mapping[NodeId, PredecessorEntry],
+) -> dict[NodeId, tuple[NodeId, float]]:
+    """Árbol de búsqueda como ``hijo -> (padre, peso)``.
+
+    La tabla de predecesores ya es el árbol: contiene todos los nodos que el
+    algoritmo generó, expandidos o todavía en la frontera. El origen no figura
+    porque es la raíz.
+    """
+    return {
+        nodo: (entrada[0], entrada[2])
+        for nodo, entrada in predecesores.items()
+        if entrada is not None
+    }
+
+
 # --------------------------------------------------------------------------- #
 # Medición del tiempo y construcción del resultado
 # --------------------------------------------------------------------------- #
@@ -273,6 +289,8 @@ def build_found_result(
         tiempo_ms=elapsed_ms(inicio_ns),
         orden_expansion=list(orden_expansion),
         mensaje=mensaje,
+        # Se copia después de medir el tiempo, para no contaminar la métrica.
+        arbol=search_tree_edges(predecesores),
     )
 
 
@@ -282,6 +300,7 @@ def build_not_found_result(
     inicio_ns: int,
     origen: NodeId,
     destino: NodeId,
+    predecesores: Optional[Mapping[NodeId, PredecessorEntry]] = None,
 ) -> SearchResult:
     """Construye el resultado de una búsqueda sin solución.
 
@@ -298,4 +317,5 @@ def build_not_found_result(
         tiempo_ms=elapsed_ms(inicio_ns),
         orden_expansion=list(orden_expansion),
         mensaje=f"No existe un camino de {origen!r} a {destino!r}.",
+        arbol=search_tree_edges(predecesores or {}),
     )

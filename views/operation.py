@@ -204,6 +204,9 @@ def _clic_escenario(red: RedCargada, punto) -> None:
     if punto is None:
         return
     estado = st.session_state
+    if not mc.dentro_de_zona(red.zona, punto[0], punto[1]):
+        ss.avisar(estado, "warning", mc.AVISO_FUERA_DE_ZONA)
+        st.rerun()
     nodo, distancia = gm.nearest_node_with_distance(red.grafo, punto[0], punto[1])
     reubicar = bool(estado.get(selection.CLAVE_REUBICAR, False))
     cambio, texto = selection.procesar_clic(estado, nodo, distancia, reubicar)
@@ -252,7 +255,9 @@ def render(red: RedCargada) -> None:
             results.panel(red, simulacion)
 
     with col_mapa:
+        mc.encuadrar_zona_si_falta(estado, mc.MAPA_OPERACION, red.zona)
         mapa = mc.nuevo_mapa(mc.MAPA_OPERACION, red.zona)
+        mc.dibujar_limite_zona(mapa, red.zona)
         ver_original = bool(estado.get(CLAVE_VER_ORIGINAL, True))
         if fase == ss.ESCENARIO:
             _mapa_escenario(mapa, red)
@@ -280,7 +285,7 @@ def render(red: RedCargada) -> None:
                 on_change=guardar_widget,
                 args=(CLAVE_VER_ORIGINAL,),
             )
-        mc.leyenda(leyenda)
+        mc.leyenda([*leyenda, mc.LEYENDA_LIMITE])
 
     # El clic se lee siempre (para no reprocesarlo más tarde), pero solo
     # tiene efecto en los estados que lo usan.

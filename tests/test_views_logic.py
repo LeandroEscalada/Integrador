@@ -7,6 +7,8 @@ del reparto y el orden de visita que se muestra al usuario.
 
 from __future__ import annotations
 
+import math
+
 import networkx as nx
 import pytest
 
@@ -16,6 +18,7 @@ from core.agent import DeliveryAgent
 from core.simulator import BlockOutcome, Simulation, SimulationSummary
 from views import map_components as mc
 from views import planning, results
+from views import session_state as ss
 from views import simulation as sim_view
 
 
@@ -256,3 +259,41 @@ def test_la_huella_cambia_si_cambia_lo_dibujado():
     antes = mc.huella_contenido(_mapa_con([(-34.60, -58.38), (-34.61, -58.39)]))
     despues = mc.huella_contenido(_mapa_con([(-34.60, -58.38), (-34.62, -58.39)]))
     assert antes != despues
+
+
+def _datos_de_mapa(ancho_px, alto_px, zoom=15, lat=-34.6, lon=-58.38):
+    """Lo que informa el navegador para un mapa de ese tamaño."""
+    mundo = 256.0 * 2**zoom
+    d_lon = ancho_px / mundo * 360.0 / 2
+    centro_y = mc._mercator_y(lat)
+    d_y = alto_px / mundo * 2 * math.pi / 2
+
+    def latitud(y):
+        return math.degrees(2 * math.atan(math.exp(y)) - math.pi / 2)
+
+    return {
+        "zoom": zoom,
+        "bounds": {
+            "_southWest": {"lat": latitud(centro_y - d_y), "lng": lon - d_lon},
+            "_northEast": {"lat": latitud(centro_y + d_y), "lng": lon + d_lon},
+        },
+    }
+
+
+def test_el_ancho_del_mapa_se_deduce_de_lo_que_se_ve():
+    assert mc.ancho_visible(_datos_de_mapa(660, mc.ALTURA_MAPA)) == 660
+
+
+def test_se_ignoran_los_limites_que_no_son_los_de_la_pantalla():
+    assert mc.ancho_visible(_datos_de_mapa(660, 90)) is None
+    assert mc.ancho_visible(None) is None
+    assert mc.ancho_visible({"zoom": 15, "bounds": {"_southWest": {}}}) is None
+
+
+def test_un_mapa_angosto_encuadra_con_menos_zoom():
+    puntos = [(-34.601, -58.3875), (-34.608, -58.374)]
+    estado = {mc.CLAVE_ANCHO + "a": 1100, mc.CLAVE_ANCHO + "b": 420}
+    mc.encuadrar(estado, "a", puntos)
+    mc.encuadrar(estado, "b", puntos)
+
+    assert estado[ss.PREFIJO_VISTA + "b"][1] < estado[ss.PREFIJO_VISTA + "a"][1]

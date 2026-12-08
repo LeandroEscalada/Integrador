@@ -37,7 +37,7 @@ from core.metrics import (
 from models.delivery import RoutePlan
 from models.search_result import NodeId
 from views import map_components as mc
-from views import planning, selection
+from views import planning, search_trees, selection
 from views import session_state as ss
 from views.shared import (
     RedCargada,
@@ -270,6 +270,11 @@ def _procesar_clic(red: RedCargada, punto) -> None:
     if punto is None:
         return
     estado = st.session_state
+    if not mc.dentro_de_zona(red.zona, punto[0], punto[1]):
+        ss.avisar(
+            estado, "warning", mc.AVISO_FUERA_DE_ZONA, modulo=ss.MODULO_COMPARADOR
+        )
+        st.rerun()
     nodo, distancia = gm.nearest_node_with_distance(red.grafo, punto[0], punto[1])
     if distancia > selection.TOLERANCIA_CLIC_M:
         ss.avisar(
@@ -616,17 +621,22 @@ def render(red: RedCargada) -> None:
                 )
 
     with col_mapa:
+        mc.encuadrar_zona_si_falta(estado, mc.MAPA_COMPARADOR, red.zona)
         mapa = mc.nuevo_mapa(mc.MAPA_COMPARADOR, red.zona)
+        mc.dibujar_limite_zona(mapa, red.zona)
         _dibujar_mapa(mapa, red, origen, destino, comparacion, plan, modo)
         datos = mc.mostrar_mapa(mapa, mc.MAPA_COMPARADOR)
         mc.leyenda(
-            elementos_leyenda(
-                comparacion,
-                estado.get(CLAVE_VISIBLE, "A*"),
-                bool(estado.get(CLAVE_SUPERPONER, False)),
-                bool(estado.get(CLAVE_EXPANSION, False)),
-                plan_dibujado=modo == TRAMO and plan is not None,
-            )
+            [
+                *elementos_leyenda(
+                    comparacion,
+                    estado.get(CLAVE_VISIBLE, "A*"),
+                    bool(estado.get(CLAVE_SUPERPONER, False)),
+                    bool(estado.get(CLAVE_EXPANSION, False)),
+                    plan_dibujado=modo == TRAMO and plan is not None,
+                ),
+                mc.LEYENDA_LIMITE,
+            ]
         )
 
     punto = ss.leer_click(estado, mc.MAPA_COMPARADOR, datos)
@@ -647,5 +657,7 @@ def render(red: RedCargada) -> None:
     st.divider()
     st.subheader("Resultados")
     _mostrar_tabla(comparacion, contexto)
+    search_trees.render(red, comparacion, origen, destino, COLORES)
+    st.subheader("Gráficos y lectura")
     _mostrar_graficos(comparacion)
     _mostrar_conclusiones(comparacion)

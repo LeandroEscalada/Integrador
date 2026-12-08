@@ -50,16 +50,77 @@ COLOR_ENTREGA = {
 # Identificadores de los mapas: uno por módulo.
 MAPA_OPERACION = "operacion"
 MAPA_COMPARADOR = "comparador"
+MAPA_ZONA = "zona"  # vista previa y selección del centro de la zona
 
 ALTURA_MAPA = 600
 TESELAS = "OpenStreetMap"  # teselas públicas de OSM, sin clave de API
 
-# Medidas aproximadas del mapa en pantalla (columna del 70 % en un monitor
-# común), usadas solo para elegir un zoom que encuadre un recorrido.
-ANCHO_ENCUADRE_PX = 820
+# Medidas del mapa en pantalla, usadas para elegir un zoom que encuadre un
+# recorrido. El ancho depende de la ventana: este valor solo se usa hasta que el
+# navegador informa el real (ver ancho_visible).
+ANCHO_ENCUADRE_PX = 650
+CLAVE_ANCHO = "ancho_mapa_"
 ALTO_ENCUADRE_PX = ALTURA_MAPA
 ZOOM_MAXIMO = 17
 ZOOM_MINIMO = 3
+
+
+# --------------------------------------------------------------------------- #
+# Límite de la zona de trabajo
+# --------------------------------------------------------------------------- #
+COLOR_LIMITE = "#5f4b8b"
+METROS_POR_GRADO = 111_320.0
+AVISO_FUERA_DE_ZONA = (
+    "El clic quedó fuera de la zona de trabajo. Marcá un punto dentro del "
+    "recuadro punteado."
+)
+
+
+def limites_zona(zona: gm.Zone) -> list[tuple[float, float]]:
+    """Esquinas (suroeste y noreste) del cuadrado que abarca la zona.
+
+    La red vial se descarga en un cuadrado de lado igual a dos radios, no en un
+    círculo.
+    """
+    d_lat = zona.radio_m / METROS_POR_GRADO
+    d_lon = d_lat / max(math.cos(math.radians(zona.lat)), 1e-6)
+    return [
+        (zona.lat - d_lat, zona.lon - d_lon),
+        (zona.lat + d_lat, zona.lon + d_lon),
+    ]
+
+
+def dentro_de_zona(zona: gm.Zone, lat: float, lon: float) -> bool:
+    """True si el punto cae dentro del cuadrado de la zona (borde incluido)."""
+    (sur, oeste), (norte, este) = limites_zona(zona)
+    return sur <= lat <= norte and oeste <= lon <= este
+
+
+def dibujar_limite_zona(contenedor, zona: gm.Zone) -> None:
+    """Borde de la zona y sombreado de lo que queda fuera.
+
+    Ninguna de las dos capas intercepta los clics.
+    """
+    (sur, oeste), (norte, este) = limites_zona(zona)
+    zona_interior = [(sur, oeste), (sur, este), (norte, este), (norte, oeste)]
+    mundo = [(-85.0, -180.0), (-85.0, 180.0), (85.0, 180.0), (85.0, -180.0)]
+    # Un polígono con un hueco: se sombrea todo menos la zona.
+    folium.Polygon(
+        [mundo, zona_interior],
+        stroke=False,
+        fill=True,
+        fill_color="#000000",
+        fill_opacity=0.22,
+        interactive=False,
+    ).add_to(contenedor)
+    folium.Rectangle(
+        [(sur, oeste), (norte, este)],
+        color=COLOR_LIMITE,
+        weight=3,
+        dash_array="8 6",
+        fill=False,
+        interactive=False,
+    ).add_to(contenedor)
 
 
 # --------------------------------------------------------------------------- #
@@ -102,13 +163,46 @@ def vista_para_limites(
     return centro, max(ZOOM_MINIMO, min(ZOOM_MAXIMO, zoom))
 
 
+def ancho_visible(datos: Any, altura: int = ALTURA_MAPA) -> Optional[int]:
+    """Ancho en píxeles del mapa, deducido del área que informa el navegador.
+
+    Antes de la primera interacción ``st_folium`` no informa lo que se ve sino
+    la extensión de lo dibujado. Se distingue porque la altura que resulta de
+    esos límites no coincide con la del mapa: en ese caso se devuelve None.
+    """
+    try:
+        suroeste = datos["bounds"]["_southWest"]
+        noreste = datos["bounds"]["_northEast"]
+        pixeles_mundo = 256.0 * 2 ** float(datos["zoom"])
+        ancho = (noreste["lng"] - suroeste["lng"]) / 360.0 * pixeles_mundo
+        alto = (
+            (_mercator_y(noreste["lat"]) - _mercator_y(suroeste["lat"]))
+            / (2 * math.pi)
+            * pixeles_mundo
+        )
+    except (KeyError, TypeError, ValueError):
+        return None
+    if ancho <= 0 or abs(alto - altura) > altura * 0.05:
+        return None
+    return round(ancho)
+
+
 def encuadrar(
     estado: MutableMapping[str, Any], mapa: str, puntos: Iterable[tuple[float, float]]
 ) -> None:
     """Guarda como encuadre del mapa el que muestra todos los puntos."""
-    vista = vista_para_limites(puntos)
+    ancho = estado.get(CLAVE_ANCHO + mapa, ANCHO_ENCUADRE_PX)
+    vista = vista_para_limites(puntos, ancho_px=ancho)
     if vista is not None:
         ss.fijar_vista(estado, mapa, *vista)
+
+
+def encuadrar_zona_si_falta(
+    estado: MutableMapping[str, Any], mapa: str, zona: gm.Zone
+) -> None:
+    """La primera vez muestra la zona entera, para que se vea su límite."""
+    if estado.get(ss.PREFIJO_VISTA + mapa) is None:
+        encuadrar(estado, mapa, limites_zona(zona))
 
 
 # --------------------------------------------------------------------------- #
@@ -155,8 +249,8 @@ def huella_contenido(contenido: folium.Map) -> str:
 def mostrar_mapa(contenido: folium.Map, mapa: str, altura: int = ALTURA_MAPA) -> Any:
     """Dibuja el mapa y recuerda su encuadre. Devuelve los datos de st_folium.
 
-    Se piden siempre los mismos objetos (clic, centro y zoom) para que el
-    componente no cambie de configuración entre fases y no se reinicie.
+    Se piden siempre los mismos objetos (clic, centro, zoom y límites) para que
+    el componente no cambie de configuración entre fases y no se reinicie.
 
     La vista inicial del mapa es la de :func:`session_state.vista_base`: no
     cambia mientras lo dibujado sea el mismo, de modo que hacer zoom o mover
@@ -175,8 +269,11 @@ def mostrar_mapa(contenido: folium.Map, mapa: str, altura: int = ALTURA_MAPA) ->
         height=altura,
         use_container_width=True,
         key=f"mapa_{mapa}",
-        returned_objects=["last_clicked", "center", "zoom"],
+        returned_objects=["last_clicked", "center", "zoom", "bounds"],
     )
+    ancho = ancho_visible(datos, altura)
+    if ancho is not None:
+        st.session_state[CLAVE_ANCHO + mapa] = ancho
     ss.recordar_vista(st.session_state, mapa, datos)
     return datos
 
@@ -361,20 +458,34 @@ def dibujar_calles(
 # --------------------------------------------------------------------------- #
 # Símbolo según el estado de la entrega (valores de DeliveryStatus).
 SIMBOLOS_ENTREGA = {"entregada": "✓", "inalcanzable": "✕"}
+def _html_almacen(lado: int, borde: int) -> str:
+    """Almacén blanco sobre un cuadrado azul oscuro, dibujado en SVG."""
+    dibujo = round(lado * 0.72)
+    return (
+        f'<div style="width:{lado}px;height:{lado}px;border-radius:4px;'
+        f"background:{COLOR_DEPOSITO};border:{borde}px solid #fff;"
+        "box-sizing:border-box;display:inline-flex;align-items:center;"
+        "justify-content:center;vertical-align:middle;"
+        'box-shadow:0 0 2px rgba(0,0,0,.6);">'
+        f'<svg width="{dibujo}" height="{dibujo}" viewBox="0 0 24 24">'
+        # Nave con techo a dos aguas.
+        '<path fill="#fff" d="M12 2l11 6v14H1V8z"/>'
+        # Portón de carga y sus listones.
+        f'<path fill="{COLOR_DEPOSITO}" d="M5 11h14v11H5z"/>'
+        '<path stroke="#fff" stroke-width="1.6" d="M5 14.5h14M5 18h14"/>'
+        "</svg></div>"
+    )
+
+
 def marcador_deposito(contenedor, grafo: nx.Graph, nodo: NodeId) -> None:
-    """Depósito: cuadrado azul muy oscuro, distinto de toda entrega."""
+    """Depósito: almacén sobre un cuadrado oscuro, distinto de toda entrega."""
     folium.Marker(
         gm.node_coordinates(grafo, nodo),
         tooltip=f"Depósito · {html.escape(gm.node_label(grafo, nodo))}",
         icon=folium.DivIcon(
-            icon_size=(26, 26),
-            icon_anchor=(13, 13),
-            html=(
-                f'<div style="background:{COLOR_DEPOSITO};color:#fff;'
-                "width:24px;height:24px;line-height:24px;text-align:center;"
-                "font:bold 11px sans-serif;border:2px solid #fff;"
-                'box-shadow:0 0 2px rgba(0,0,0,.6);">DEP</div>'
-            ),
+            icon_size=(30, 30),
+            icon_anchor=(15, 15),
+            html=_html_almacen(30, 2),
         ),
         z_index_offset=500,
     ).add_to(contenedor)
@@ -434,19 +545,36 @@ def marcador_entrega(
     ).add_to(contenedor)
 
 
+def _html_camion(lado: int, borde: int) -> str:
+    """Camión blanco sobre un círculo naranja, dibujado en SVG (sin archivos)."""
+    dibujo = round(lado * 0.72)
+    return (
+        f'<div style="width:{lado}px;height:{lado}px;border-radius:50%;'
+        f"background:{COLOR_VEHICULO};border:{borde}px solid #fff;"
+        "box-sizing:border-box;display:inline-flex;align-items:center;"
+        "justify-content:center;vertical-align:middle;"
+        'box-shadow:0 0 3px rgba(0,0,0,.7);">'
+        f'<svg width="{dibujo}" height="{dibujo}" viewBox="0 0 24 24">'
+        # Caja de carga y cabina.
+        '<path fill="#fff" d="M1 5h13v11H1zM15 8h4.5l3.5 4.5V16h-8z"/>'
+        # Ventanilla.
+        f'<path fill="{COLOR_VEHICULO}" d="M16.5 9.5h2.3l2.2 3h-4.5z"/>'
+        # Ruedas.
+        f'<g fill="#fff" stroke="{COLOR_VEHICULO}" stroke-width="1.4">'
+        '<circle cx="6" cy="17" r="2.8"/><circle cx="18" cy="17" r="2.8"/></g>'
+        "</svg></div>"
+    )
+
+
 def marcador_vehiculo(contenedor, grafo: nx.Graph, nodo: NodeId) -> None:
-    """Vehículo: triángulo naranja, siempre por encima del resto."""
+    """Vehículo: camión sobre fondo naranja, siempre por encima del resto."""
     folium.Marker(
         gm.node_coordinates(grafo, nodo),
         tooltip=f"Vehículo · {html.escape(gm.node_label(grafo, nodo))}",
         icon=folium.DivIcon(
-            icon_size=(30, 30),
-            icon_anchor=(15, 15),
-            html=(
-                f'<div style="background:{COLOR_VEHICULO};width:22px;height:22px;'
-                "border:3px solid #fff;border-radius:4px;transform:rotate(45deg);"
-                'box-shadow:0 0 3px rgba(0,0,0,.7);"></div>'
-            ),
+            icon_size=(34, 34),
+            icon_anchor=(17, 17),
+            html=_html_camion(34, 2),
         ),
         z_index_offset=1000,
     ).add_to(contenedor)
@@ -480,8 +608,8 @@ def _muestra(tipo: str, color: str) -> str:
     """Pequeña muestra gráfica para la leyenda.
 
     Además de las formas básicas admite ``marca:<símbolo>`` (círculo con un
-    símbolo), ``patron:<guiones>`` (línea con ese patrón), ``bloqueo`` y
-    ``flecha``.
+    símbolo), ``patron:<guiones>`` (línea con ese patrón), ``bloqueo``,
+    ``camion``, ``almacen`` y ``flecha``.
     """
     if tipo.startswith("marca:"):
         return (
@@ -513,18 +641,10 @@ def _muestra(tipo: str, color: str) -> str:
             f'<span style="display:inline-block;width:22px;height:0;'
             f'border-top:3px dashed {color};vertical-align:middle;"></span>'
         )
-    if tipo == "cuadrado":
-        return (
-            f'<span style="display:inline-block;width:12px;height:12px;'
-            # El borde claro lo mantiene visible sobre el fondo oscuro.
-            f'background:{color};border:1px solid #9aa5b1;'
-            'vertical-align:middle;"></span>'
-        )
-    if tipo == "rombo":
-        return (
-            f'<span style="display:inline-block;width:10px;height:10px;'
-            f'background:{color};transform:rotate(45deg);vertical-align:middle;"></span>'
-        )
+    if tipo == "almacen":
+        return _html_almacen(20, 1)
+    if tipo == "camion":
+        return _html_camion(20, 1)
     return (
         f'<span style="display:inline-block;width:12px;height:12px;border-radius:50%;'
         f'background:{color};vertical-align:middle;"></span>'
@@ -546,11 +666,12 @@ def leyenda(elementos: Sequence[tuple[str, str, str]]) -> None:
     )
 
 
-LEYENDA_DEPOSITO = ("cuadrado", COLOR_DEPOSITO, "Depósito")
+LEYENDA_LIMITE = ("guiones", COLOR_LIMITE, "Límite de la zona")
+LEYENDA_DEPOSITO = ("almacen", COLOR_DEPOSITO, "Depósito")
 LEYENDA_PENDIENTE = ("punto", COLOR_PENDIENTE, "Entrega pendiente")
 LEYENDA_COMPLETADA = ("marca:✓", COLOR_COMPLETADA, "Entrega completada")
 LEYENDA_INALCANZABLE = ("marca:✕", COLOR_INALCANZABLE, "Entrega inalcanzable")
-LEYENDA_VEHICULO = ("rombo", COLOR_VEHICULO, "Vehículo")
+LEYENDA_VEHICULO = ("camion", COLOR_VEHICULO, "Vehículo")
 LEYENDA_ORIGINAL = ("guiones", COLOR_ORIGINAL, "Recorrido original")
 LEYENDA_RECORRIDO_PENDIENTE = ("linea", COLOR_RECORRIDO_PENDIENTE, "Recorrido pendiente")
 LEYENDA_RECORRIDO_REALIZADO = ("linea", COLOR_RECORRIDO_REALIZADO, "Recorrido realizado")

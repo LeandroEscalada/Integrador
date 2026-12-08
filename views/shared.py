@@ -7,10 +7,11 @@ los dos módulos. Se distinguen dos cosas que antes se confundían:
 * la zona **cargada**, cuya red vial está en memoria y sobre la que existen el
   escenario, el recorrido, la simulación y la comparación.
 
-Cambiar un control no descarta nada. Recién al pedir la carga de la nueva
-zona (y confirmar, si hay trabajo armado) se reemplaza la red y se descarta lo
-que pertenecía a la anterior. Así se evita perder un escenario por tocar un
-desplegable sin querer.
+Cambiar un control nunca descarta trabajo. Una zona predefinida ya descargada
+se carga sola si no hay nada que perder; en los demás casos se muestra en el
+mapa (``views.zone_preview``) y recién al pedir la carga (y confirmar, si hay
+trabajo armado) se reemplaza la red. Así se evita perder un escenario por tocar
+un desplegable sin querer.
 
 Capa de presentación: no implementa algoritmos ni cálculos de métricas.
 """
@@ -18,7 +19,7 @@ Capa de presentación: no implementa algoritmos ni cálculos de métricas.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Callable, Optional
+from typing import Any, Callable, MutableMapping, Optional
 
 import networkx as nx
 import streamlit as st
@@ -36,6 +37,9 @@ CLAVE_NOMBRE = "geo_nombre"
 CLAVE_RADIO = "geo_radio"
 CLAVE_RESTAURAR = "geo_restaurar"
 CLAVE_CONFIRMAR_ZONA = "geo_confirmar"
+CLAVE_PUNTO = "geo_punto"  # clic en el mapa, pendiente de pasar a los controles
+CLAVE_ELEGIR = "geo_elegir_punto"  # selector abierto con la zona ya cargada
+CLAVE_CENTRO_VISTO = "geo_centro_visto"  # último centro mostrado en la vista previa
 
 PERSONALIZADA = "Personalizada"
 
@@ -222,14 +226,54 @@ def _restaurar_controles(zona: gm.Zone) -> None:
     st.session_state[CLAVE_RADIO] = zona.radio_m
 
 
+def elegir_punto(estado: MutableMapping[str, Any], lat: float, lon: float) -> None:
+    """Anota el punto elegido en el mapa como centro de la zona personalizada.
+
+    Los controles ya están dibujados cuando llega el clic, así que el punto se
+    aplica en la ejecución siguiente (:func:`aplicar_punto`).
+    """
+    lon = (lon + 180.0) % 360.0 - 180.0  # el mapa permite dar la vuelta al mundo
+    estado[CLAVE_PUNTO] = (round(lat, 6), round(lon, 6))
+
+
+def aplicar_punto(estado: MutableMapping[str, Any]) -> None:
+    """Completa latitud y longitud con el punto elegido, antes de los controles."""
+    punto = estado.pop(CLAVE_PUNTO, None)
+    if punto is None:
+        return
+    estado[CLAVE_UBICACION] = PERSONALIZADA
+    estado[CLAVE_LAT], estado[CLAVE_LON] = punto
+    # El usuario ya está mirando ese lugar: el mapa no debe volver a encuadrar.
+    estado[CLAVE_CENTRO_VISTO] = punto
+    estado.pop(CLAVE_CONFIRMAR_ZONA, None)
+
+
+def carga_automatica(
+    en_cache: bool, personalizada: bool, hay_zona: bool, hay_trabajo: bool
+) -> bool:
+    """True si la zona elegida puede cargarse sin preguntar.
+
+    Hace falta que ya esté descargada. La primera de la sesión se carga
+    siempre; después, solo una zona predefinida y cuando no hay trabajo que
+    perder (una personalizada todavía se está eligiendo).
+    """
+    if not en_cache:
+        return False
+    if not hay_zona:
+        return True
+    return not personalizada and not hay_trabajo
+
+
 def _zona_elegida() -> gm.Zone:
     """Dibuja los controles de zona y devuelve la zona que indican."""
     # Los valores iniciales se fijan en el estado y no con ``value=``: así
     # pueden restaurarse por código sin que Streamlit advierta un conflicto.
+    cargada = ss.zona_cargada(st.session_state)
+    propia = cargada is not None and cargada.nombre not in gm.ZONAS_PREDEFINIDAS
     for clave, inicial in (
         (CLAVE_LAT, -34.6037),
         (CLAVE_LON, -58.3816),
-        (CLAVE_NOMBRE, "Zona personalizada"),
+        (CLAVE_NOMBRE, cargada.nombre if propia else "Zona personalizada"),
         (CLAVE_RADIO, 1500),
     ):
         st.session_state.setdefault(clave, inicial)
@@ -237,12 +281,16 @@ def _zona_elegida() -> gm.Zone:
     eleccion = st.sidebar.selectbox("Ubicación", opciones, key=CLAVE_UBICACION)
 
     if eleccion == PERSONALIZADA:
+        st.sidebar.caption("Hacé clic en el mapa para completar estos datos.")
         lat = st.sidebar.number_input("Latitud", format="%.6f", key=CLAVE_LAT)
         lon = st.sidebar.number_input("Longitud", format="%.6f", key=CLAVE_LON)
         nombre = st.sidebar.text_input("Nombre de la zona", key=CLAVE_NOMBRE)
     else:
         base = gm.ZONAS_PREDEFINIDAS[eleccion]
         lat, lon, nombre = base.lat, base.lon, base.nombre
+        # Si después se pasa a «Personalizada», el mapa de selección arranca en
+        # la última zona que el usuario estaba mirando.
+        st.session_state[CLAVE_LAT], st.session_state[CLAVE_LON] = lat, lon
 
     radio = st.sidebar.slider(
         "Radio (metros)",
@@ -292,50 +340,84 @@ def _mostrar_red(red: RedCargada) -> None:
             )
 
 
-def configurar_zona() -> Optional[RedCargada]:
-    """Barra lateral de zona de trabajo. Devuelve la red cargada, o None.
+def configurar_zona() -> tuple[Optional[RedCargada], Optional[gm.Zone]]:
+    """Barra lateral de zona de trabajo.
 
     Reglas:
 
-    * Sin zona cargada, la elegida se carga sola si ya está en caché; si no,
-      se pide confirmación para descargarla (puede tardar minutos).
-    * Con una zona cargada, cambiar los controles **no** la reemplaza: se
-      ofrece cargar la nueva y, si eso descartaría trabajo, se pide
-      confirmación. Cancelar devuelve los controles a la zona cargada.
+    * Una zona ya descargada se carga sola cuando no hay nada que perder (ver
+      :func:`carga_automatica`).
+    * En los demás casos la zona elegida **no** reemplaza a la cargada: se
+      muestra en el mapa y se ofrece cargarla (o descargarla, que puede tardar
+      minutos) y, si eso descartaría trabajo, se pide confirmación. Cancelar
+      devuelve los controles a la zona cargada.
+
+    Returns:
+        Tupla (red cargada o None, zona a mostrar en la vista previa o None).
     """
     estado = st.session_state
     cargada = ss.zona_cargada(estado)
     if estado.pop(CLAVE_RESTAURAR, False) and cargada is not None:
         _restaurar_controles(cargada)
+        estado.pop(CLAVE_ELEGIR, None)
+    aplicar_punto(estado)
 
     st.sidebar.subheader("Zona de trabajo")
     elegida = _zona_elegida()
+    personalizada = estado[CLAVE_UBICACION] == PERSONALIZADA
     en_cache = gm.cache_path(elegida).exists()
 
+    previa = None
     if cargada is None or cargada.slug != elegida.slug:
-        _ofrecer_carga(elegida, cargada, en_cache)
+        if not _ofrecer_carga(elegida, cargada, en_cache, personalizada):
+            previa = elegida
+    elif personalizada:
+        previa = _selector_de_punto(elegida)
+    else:
+        estado.pop(CLAVE_ELEGIR, None)
 
     cargada = ss.zona_cargada(estado)
     if cargada is None:
-        return None
+        return None, previa
     red = _cargar(cargada)
     if red is None:
-        return None
+        return None, previa
     _mostrar_red(red)
-    return red
+    return red, previa
+
+
+def _selector_de_punto(cargada: gm.Zone) -> Optional[gm.Zone]:
+    """Con una zona personalizada ya cargada, permite volver a elegir en el mapa."""
+    estado = st.session_state
+    abierto = estado.get(CLAVE_ELEGIR, False)
+    etiqueta = "Volver sin cambiar" if abierto else "Elegir otro punto en el mapa"
+    if st.sidebar.button(etiqueta, key="geo_elegir_boton"):
+        estado[CLAVE_ELEGIR] = not abierto
+        st.rerun()
+    return cargada if abierto else None
 
 
 def _ofrecer_carga(
-    elegida: gm.Zone, cargada: Optional[gm.Zone], en_cache: bool
-) -> None:
-    """Gestiona el paso de la zona elegida a zona cargada."""
+    elegida: gm.Zone,
+    cargada: Optional[gm.Zone],
+    en_cache: bool,
+    personalizada: bool,
+) -> bool:
+    """Gestiona el paso de la zona elegida a zona cargada.
+
+    Returns:
+        True si la zona elegida quedó cargada sin necesidad de preguntar.
+    """
     estado = st.session_state
 
-    # Primera carga de la sesión con una zona ya descargada: sin fricción.
-    if cargada is None and en_cache:
-        if _cargar(elegida) is not None:
-            ss.aplicar_zona(estado, elegida)
-        return
+    if carga_automatica(
+        en_cache, personalizada, cargada is not None, ss.hay_trabajo(estado)
+    ):
+        if _cargar(elegida) is None:
+            return False
+        ss.aplicar_zona(estado, elegida)
+        estado.pop(CLAVE_CONFIRMAR_ZONA, None)
+        return True
 
     if cargada is not None:
         st.sidebar.info(
@@ -365,7 +447,7 @@ def _ofrecer_carga(
             estado.pop(CLAVE_CONFIRMAR_ZONA, None)
             estado[CLAVE_RESTAURAR] = True
             st.rerun()
-        return
+        return False
 
     etiqueta = "Cargar esta zona" if en_cache else "Descargar y cargar"
     col1, col2 = st.sidebar.columns(2)
@@ -377,11 +459,13 @@ def _ofrecer_carga(
     if cargada is not None and col2.button("Descartar cambio", key="geo_descartar"):
         estado[CLAVE_RESTAURAR] = True
         st.rerun()
+    return False
 
 
 def _aplicar(zona: gm.Zone) -> None:
     """Carga la red de la zona y, si se pudo, la fija como zona cargada."""
     if _cargar(zona) is not None:
+        st.session_state.pop(CLAVE_ELEGIR, None)
         ss.aplicar_zona(st.session_state, zona)
         st.rerun()
 

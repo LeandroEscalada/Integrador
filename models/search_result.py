@@ -39,6 +39,8 @@ class SearchResult:
         tiempo_ms: Tiempo de ejecución de la búsqueda, en milisegundos.
         orden_expansion: Nodos en el orden exacto en que fueron expandidos.
         mensaje: Información adicional (motivo de fallo, aclaraciones, etc.).
+        arbol: Árbol de búsqueda al terminar: cada nodo generado (salvo el
+            origen) con su padre y el peso de la arista que los une.
     """
 
     algoritmo: str
@@ -50,6 +52,7 @@ class SearchResult:
     tiempo_ms: float = 0.0
     orden_expansion: list[NodeId] = field(default_factory=list)
     mensaje: str = ""
+    arbol: dict[NodeId, tuple[NodeId, float]] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
         """Valida la coherencia interna del resultado.

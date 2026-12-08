@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import streamlit as st
 
-from views import comparison, operation, shared
+from views import comparison, operation, shared, zone_preview
 
 # Nombre visible -> función que dibuja la vista.
 MODULOS = {
@@ -48,13 +48,20 @@ def main() -> None:
     eleccion = st.sidebar.radio("Módulo", list(MODULOS), key="app_modulo")
     st.sidebar.divider()
 
-    red = shared.configurar_zona()
+    red, previa = shared.configurar_zona()
 
     st.sidebar.divider()
     st.sidebar.caption(
         "Trabajo integrador · Inteligencia Artificial y Sistemas Expertos\n\n"
         "Datos viales: OpenStreetMap vía OSMnx."
     )
+
+    # Mientras la zona elegida no esté cargada se la muestra en el mapa; el
+    # trabajo sobre la zona anterior se conserva.
+    if previa is not None:
+        personalizada = st.session_state[shared.CLAVE_UBICACION] == shared.PERSONALIZADA
+        zone_preview.render(previa, personalizada)
+        return
 
     if red is None:
         st.title("SmartRoute IA")

@@ -63,6 +63,7 @@ class AlgorithmBenchmark:
             la calle exacta que eligió el algoritmo entre aristas paralelas.
         orden_expansion: Nodos en el orden en que fueron expandidos.
         mensaje: Información adicional del resultado.
+        arbol: Árbol de búsqueda (``hijo -> (padre, peso)``).
     """
 
     algoritmo: str
@@ -80,6 +81,7 @@ class AlgorithmBenchmark:
     mensaje: str = ""
     aristas: list[EdgeRef] = field(default_factory=list)
     distancia_optima_metros: Optional[float] = None
+    arbol: dict[NodeId, tuple[NodeId, float]] = field(default_factory=dict)
 
     @property
     def es_optimo(self) -> bool:
@@ -194,6 +196,7 @@ def benchmark(
                 mensaje=resultado.mensaje,
                 aristas=list(resultado.aristas),
                 distancia_optima_metros=optimo,
+                arbol=dict(resultado.arbol),
             )
         )
     return comparacion

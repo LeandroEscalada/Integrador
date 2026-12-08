@@ -49,11 +49,17 @@ métricas.** Solo invoca `core/` y muestra lo que recibe.
 - `views/simulation.py`: Estado 3, avance del vehículo y cortes de calle.
 - `views/results.py`: Estado 4, comparación del plan contra lo recorrido.
 - `views/comparison.py`: comparador de algoritmos (modo libre y modo tramo).
+- `views/search_trees.py`: árboles de búsqueda de los cinco algoritmos. Cada
+  resultado trae su árbol (`hijo -> (padre, peso)`, la tabla de predecesores)
+  y `core/search_tree.py` calcula niveles, g(n) y posiciones sin volver a
+  buscar.
 - `views/shared.py`: zona elegida y cargada, carga del grafo, resumen de la
   red y botones con confirmación.
 - `views/session_state.py`: estado de sesión centralizado (ver §13).
 - `views/selection.py`: escenario (depósito, entregas e identidades).
 - `views/map_components.py`: colores, marcadores, leyenda y encuadre comunes.
+- `views/zone_preview.py`: área de la zona elegida antes de cargarla y
+  elección del centro de una zona personalizada con un clic.
 
 Las funciones de estado de `session_state.py`, `selection.py` y las
 funciones puras de cada vista operan sobre un diccionario y se prueban sin
@@ -275,7 +281,10 @@ diccionario de estado, de modo que se prueban sin levantar Streamlit
 Descargar una zona nueva tarda minutos y durante ese tiempo la página no
 responde. Por eso la aplicación no descarga al cambiar el desplegable: si la
 zona no está en caché, muestra una advertencia con el tiempo esperable y un
-botón explícito. Las zonas ya descargadas se abren al instante, sin botón.
+botón explícito, con el área dibujada sobre el mapa. Una zona predefinida ya
+descargada se abre al instante, sin botón, salvo que haya trabajo en curso que
+se perdería; una personalizada se carga con el botón cuando ya hay otra abierta,
+porque sus datos se siguen editando (`shared.carga_automatica`).
 
 ## 5. Interfaz común de los algoritmos
 

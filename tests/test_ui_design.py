@@ -13,6 +13,7 @@ import folium
 import pytest
 
 from algoritmos.heuristics import null_heuristic
+from core import graph_manager as gm
 from core import planner
 from core.agent import DeliveryAgent
 from core.metrics import AlgorithmBenchmark
@@ -21,6 +22,7 @@ from views import comparison, operation, planning, results, selection, shared
 from views import map_components as mc
 from views import session_state as ss
 from views import simulation as sim_view
+from views import zone_preview
 
 
 # --------------------------------------------------------------------------- #
@@ -324,3 +326,63 @@ def test_los_bloques_muestran_estados_e_identificadores_largos():
     assert "✕" in salida and "⇄" in salida
     assert "flex-wrap:wrap" in salida and "overflow-x" not in salida
     assert "\n" not in salida
+
+
+# --------------------------------------------------------------------------- #
+# Zona de trabajo
+# --------------------------------------------------------------------------- #
+def test_las_zonas_de_misiones_estan_predefinidas():
+    for nombre in ("Apóstoles - Misiones", "Posadas - Misiones"):
+        zona = gm.ZONAS_PREDEFINIDAS[nombre]
+        assert -29 < zona.lat < -25 and -57 < zona.lon < -53
+
+
+def test_el_clic_en_el_mapa_completa_latitud_y_longitud():
+    estado = {}
+    shared.elegir_punto(estado, -27.91401234, -55.75489876)
+    shared.aplicar_punto(estado)
+    assert estado[shared.CLAVE_UBICACION] == shared.PERSONALIZADA
+    assert estado[shared.CLAVE_LAT] == -27.914012
+    assert estado[shared.CLAVE_LON] == -55.754899
+    assert shared.CLAVE_PUNTO not in estado
+
+
+def test_una_longitud_fuera_de_rango_se_normaliza():
+    estado = {}
+    shared.elegir_punto(estado, 0.0, 304.0)
+    assert estado[shared.CLAVE_PUNTO] == (0.0, -56.0)
+
+
+def test_solo_se_carga_sin_preguntar_cuando_no_hay_nada_que_perder():
+    assert shared.carga_automatica(True, False, True, False)
+    assert shared.carga_automatica(True, True, False, False)  # primera de la sesión
+    assert not shared.carga_automatica(False, False, False, False)  # sin descargar
+    assert not shared.carga_automatica(True, False, True, True)  # hay trabajo
+    assert not shared.carga_automatica(True, True, True, False)  # eligiendo punto
+
+
+def test_el_recuadro_de_la_vista_previa_rodea_el_centro():
+    zona = gm.Zone("z", -27.9, -55.75, radio_m=1500)
+    (sur, oeste), (norte, este) = zone_preview.limites_zona(zona)
+    assert sur < zona.lat < norte and oeste < zona.lon < este
+    assert (norte - sur) * 111_320 == pytest.approx(3000)
+
+
+
+def test_dentro_y_fuera_del_limite_de_la_zona():
+    zona = gm.Zone("Prueba", -34.6, -58.38, radio_m=1000)
+    (sur, oeste), (norte, este) = mc.limites_zona(zona)
+
+    assert mc.dentro_de_zona(zona, zona.lat, zona.lon)
+    assert mc.dentro_de_zona(zona, sur, oeste)
+    assert not mc.dentro_de_zona(zona, norte + 0.001, zona.lon)
+    assert not mc.dentro_de_zona(zona, zona.lat, este + 0.001)
+
+
+def test_el_limite_de_la_zona_no_intercepta_los_clics():
+    mapa = folium.Map()
+    mc.dibujar_limite_zona(mapa, gm.Zone("Prueba", -34.6, -58.38))
+    capas = [c for c in mapa._children.values() if isinstance(c, (folium.Polygon, folium.Rectangle))]
+
+    assert len(capas) == 2
+    assert all(capa.options["interactive"] is False for capa in capas)
