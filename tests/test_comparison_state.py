@@ -8,6 +8,7 @@ CSV y la oferta de tramos del plan para el modo «Tramo de la planificación».
 from __future__ import annotations
 
 import io
+import zipfile
 
 import pandas as pd
 import pytest
@@ -16,6 +17,7 @@ from algoritmos.heuristics import null_heuristic
 from core import planner
 from core.metrics import AlgorithmBenchmark, benchmark
 from views import selection
+from views.export_bundle import exportar_paquete
 from views.comparison import (
     LIBRE,
     TRAMO,
@@ -116,11 +118,64 @@ def test_el_csv_incluye_contexto_y_metricas():
     datos = exportar_csv(resultado, {"Zona": "Obelisco", "Radio (m)": 1500})
     assert datos.startswith("﻿".encode("utf-8"))  # Excel reconoce UTF-8
     tabla = pd.read_csv(io.BytesIO(datos), sep=";", decimal=",", encoding="utf-8-sig")
+    resultados = tabla[tabla["Tipo de registro"] == "resultado"]
     assert list(tabla.columns[:3]) == ["Zona", "Radio (m)", "Algoritmo"]
-    assert list(tabla["Zona"]) == ["Obelisco", "Obelisco"]
-    assert list(tabla["Distancia (m)"]) == [120.5, 100.25]
-    assert "Nodos expandidos" in tabla.columns
-    assert "Cómputo mediana (ms)" in tabla.columns
+    assert list(resultados["Zona"]) == ["Obelisco", "Obelisco"]
+    assert list(resultados["Distancia (m)"]) == [120.5, 100.25]
+    assert "Nodos expandidos" in resultados.columns
+    assert "Cómputo mediana (ms)" in resultados.columns
+
+
+def test_el_csv_y_zip_incluyen_resultados_arboles_y_mapas(grafo_reparto):
+    comparacion = benchmark(
+        grafo_reparto, "D", "A", heuristic=null_heuristic, repeticiones=1
+    )
+    contexto = {
+        "Zona": "Prueba",
+        "Origen (nodo)": "D",
+        "Destino (nodo)": "A",
+    }
+    csv = exportar_csv(comparacion, contexto)
+    datos = exportar_paquete(
+        csv,
+        comparacion,
+        grafo_reparto,
+        "D",
+        "A",
+        {
+            "BFS": "#1f77b4",
+            "DFS": "#d62728",
+            "Dijkstra": "#2ca02c",
+            "Voraz": "#ff7f0e",
+            "A*": "#9467bd",
+        },
+    )
+
+    with zipfile.ZipFile(io.BytesIO(datos)) as paquete:
+        nombres = paquete.namelist()
+        pngs = [nombre for nombre in nombres if nombre.endswith(".png")]
+        assert "LEEME.txt" in nombres
+        assert "comparacion_algoritmos.csv" in nombres
+        assert len([nombre for nombre in pngs if nombre.startswith("arboles/")]) == 5
+        assert len([nombre for nombre in pngs if nombre.startswith("mapas/")]) == 5
+        assert all(
+            paquete.read(nombre).startswith(b"\x89PNG\r\n\x1a\n") for nombre in pngs
+        )
+        tabla = pd.read_csv(
+            io.BytesIO(paquete.read("comparacion_algoritmos.csv")),
+            sep=";",
+            decimal=",",
+            encoding="utf-8-sig",
+        )
+        assert (
+            tabla["Tipo de registro"] == "gráfico"
+        ).sum() == len(comparacion) * 3
+        assert (
+            tabla["Tipo de registro"] == "recorrido"
+        ).sum() == sum(len(fila.aristas) for fila in comparacion)
+        assert {"resultado", "gráfico", "árbol", "recorrido"} <= set(
+            tabla["Tipo de registro"]
+        )
 
 
 def test_el_csv_usa_coma_decimal():

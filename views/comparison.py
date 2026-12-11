@@ -23,6 +23,8 @@ from __future__ import annotations
 from typing import Any, Mapping, MutableMapping, Optional
 
 import folium
+import networkx as nx
+import pandas as pd
 import plotly.express as px
 import streamlit as st
 
@@ -34,8 +36,10 @@ from core.metrics import (
     best_by,
     to_dataframe,
 )
+from core.search_tree import build_search_tree
 from models.delivery import RoutePlan
 from models.search_result import NodeId
+from views.export_bundle import exportar_paquete
 from views import map_components as mc
 from views import planning, search_trees, selection
 from views import session_state as ss
@@ -96,6 +100,31 @@ CLAVE_EXPANSION = "cmp_expansion"
 
 COLOR_ORIGEN = "#2e8540"
 COLOR_DESTINO = "#c62828"
+
+GRAFICOS = (
+    ("Distancia del camino (m)", "distancia_metros", 0),
+    ("Nodos expandidos (cantidad)", "nodos_expandidos", 0),
+    ("Tiempo de cómputo, mediana (ms)", "tiempo_ms_mediana", 3),
+)
+
+COLUMNAS_DETALLE_CSV = (
+    "Tipo de registro",
+    "Gráfico",
+    "Valor",
+    "Nodo",
+    "Padre",
+    "Peso arista (m)",
+    "Profundidad",
+    "Costo acumulado g(n) (m)",
+    "Orden de expansión",
+    "Posición horizontal x",
+    "Estado del nodo",
+    "En camino solución",
+    "Paso",
+    "Nodo origen",
+    "Nodo destino",
+    "Clave de arista",
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -206,17 +235,144 @@ def tabla_resultados(comparacion: list[AlgorithmBenchmark]):
 def exportar_csv(
     comparacion: list[AlgorithmBenchmark], contexto: Mapping[str, Any]
 ) -> bytes:
-    """Tabla de resultados en CSV, con el contexto del experimento.
+    """Exporta métricas, series de gráficos, árboles y recorridos en CSV.
 
-    Se usa punto y coma como separador y coma decimal, el formato que abre
-    directamente una planilla configurada en español. Cada fila repite el
-    contexto (zona, extremos, repeticiones) para que el archivo se entienda
-    sin la aplicación.
+    Los gráficos y árboles se representan con registros tabulares que se
+    pueden reconstruir; el CSV no contiene imágenes. Se usa punto y coma como
+    separador y coma decimal para abrirlo directamente en una planilla en
+    español.
     """
     tabla = tabla_resultados(comparacion)
     for posicion, (columna, valor) in enumerate(contexto.items()):
         tabla.insert(posicion, columna, valor)
-    return tabla.to_csv(index=False, sep=";", decimal=",").encode("utf-8-sig")
+    tabla["Tipo de registro"] = "resultado"
+    for columna in COLUMNAS_DETALLE_CSV[1:]:
+        tabla[columna] = None
+
+    registros = tabla.to_dict(orient="records")
+    origen = contexto.get("Origen (nodo)")
+    destino = contexto.get("Destino (nodo)")
+
+    def agregar_registro(
+        fila: AlgorithmBenchmark,
+        tipo: str,
+        datos: Mapping[str, Any],
+    ) -> None:
+        registro = {columna: None for columna in tabla.columns}
+        registro.update(contexto)
+        registro.update(
+            {
+                "Algoritmo": fila.algoritmo,
+                "Tipo de registro": tipo,
+                **datos,
+            }
+        )
+        registros.append(registro)
+
+    for titulo, atributo, _ in GRAFICOS:
+        for fila in comparacion:
+            if fila.encontrado:
+                agregar_registro(
+                    fila,
+                    "gráfico",
+                    {"Gráfico": titulo, "Valor": getattr(fila, atributo)},
+                )
+
+    if origen is not None:
+        for fila in comparacion:
+            arbol = build_search_tree(origen, fila.arbol, fila.orden_expansion)
+            camino = set(fila.camino)
+            for nodo in arbol.nodos:
+                if nodo.padre is None:
+                    estado = "Origen"
+                elif nodo.nodo == destino:
+                    estado = "Destino"
+                elif nodo.orden is not None:
+                    estado = "Expandido"
+                else:
+                    estado = "Generado sin expandir"
+                agregar_registro(
+                    fila,
+                    "árbol",
+                    {
+                        "Nodo": nodo.nodo,
+                        "Padre": nodo.padre,
+                        "Peso arista (m)": (
+                            None
+                            if nodo.padre is None
+                            else fila.arbol[nodo.nodo][1]
+                        ),
+                        "Profundidad": nodo.profundidad,
+                        "Costo acumulado g(n) (m)": nodo.g,
+                        "Orden de expansión": nodo.orden,
+                        "Posición horizontal x": nodo.x,
+                        "Estado del nodo": estado,
+                        "En camino solución": "sí" if nodo.nodo in camino else "no",
+                    },
+                )
+
+    for fila in comparacion:
+        for paso, (desde, hasta, clave) in enumerate(fila.aristas, start=1):
+            padre, peso = fila.arbol.get(hasta, (None, None))
+            agregar_registro(
+                fila,
+                "recorrido",
+                {
+                    "Paso": paso,
+                    "Nodo origen": desde,
+                    "Nodo destino": hasta,
+                    "Clave de arista": clave,
+                    "Peso arista (m)": peso if padre == desde else None,
+                },
+            )
+
+    return pd.DataFrame(registros, columns=tabla.columns).to_csv(
+        index=False, sep=";", decimal=","
+    ).encode("utf-8-sig")
+
+
+def _clave_exportacion(
+    comparacion: list[AlgorithmBenchmark],
+    contexto: Mapping[str, Any],
+    grafo: nx.Graph,
+) -> tuple:
+    return (
+        id(comparacion),
+        id(grafo),
+        tuple((str(clave), str(valor)) for clave, valor in contexto.items()),
+        tuple(
+            (
+                fila.algoritmo,
+                fila.encontrado,
+                fila.distancia_metros,
+                fila.tiempo_ms_mediana,
+                tuple(map(str, fila.camino)),
+                len(fila.arbol),
+            )
+            for fila in comparacion
+        ),
+    )
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def _csv_exportacion_cacheado(
+    clave: tuple,
+    _comparacion: list[AlgorithmBenchmark],
+    _contexto: Mapping[str, Any],
+) -> bytes:
+    return exportar_csv(_comparacion, _contexto)
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def _zip_exportacion_cacheado(
+    clave: tuple,
+    csv: bytes,
+    _comparacion: list[AlgorithmBenchmark],
+    _grafo: nx.Graph,
+    origen: NodeId,
+    destino: NodeId,
+) -> bytes:
+    return exportar_paquete(csv, _comparacion, _grafo, origen, destino, COLORES)
 
 
 # --------------------------------------------------------------------------- #
@@ -404,7 +560,11 @@ def elementos_leyenda(
 # Resultados
 # --------------------------------------------------------------------------- #
 def _mostrar_tabla(
-    comparacion: list[AlgorithmBenchmark], contexto: Mapping[str, Any]
+    comparacion: list[AlgorithmBenchmark],
+    contexto: Mapping[str, Any],
+    grafo: nx.Graph,
+    origen: NodeId,
+    destino: NodeId,
 ) -> None:
     """Tabla comparativa y exportación a CSV."""
 
@@ -430,9 +590,27 @@ def _mostrar_tabla(
         "computadora, no el tiempo que tardaría un vehículo en recorrerlo (la "
         "aplicación no lo estima)."
     )
+    clave = _clave_exportacion(comparacion, contexto, grafo)
+    csv = _csv_exportacion_cacheado(clave, comparacion, contexto)
+    zip_completo = _zip_exportacion_cacheado(
+        clave, csv, comparacion, grafo, origen, destino
+    )
+    st.caption(
+        "El ZIP incluye el CSV, un PNG por árbol y un mapa PNG por algoritmo. "
+        "Los mapas muestran la geometría de la red vial y destacan el recorrido "
+        "(sin teselas cartográficas de fondo)."
+    )
     st.download_button(
-        "Descargar resultados (CSV)",
-        data=exportar_csv(comparacion, contexto),
+        "Descargar todo (ZIP)",
+        data=zip_completo,
+        file_name="comparacion_algoritmos.zip",
+        mime="application/zip",
+        icon=":material/download:",
+        key="cmp_zip",
+    )
+    st.download_button(
+        "Descargar resultados completos (CSV)",
+        data=csv,
         file_name="comparacion_algoritmos.csv",
         mime="text/csv",
         icon=":material/download:",
@@ -447,13 +625,9 @@ def _mostrar_graficos(comparacion: list[AlgorithmBenchmark]) -> None:
         return
     nombres = [fila.algoritmo for fila in halladas]
     colores = {nombre: COLORES.get(nombre, "#888888") for nombre in nombres}
-    metricas = [
-        ("Distancia del camino (m)", [f.distancia_metros for f in halladas], 0),
-        ("Nodos expandidos (cantidad)", [f.nodos_expandidos for f in halladas], 0),
-        ("Tiempo de cómputo, mediana (ms)", [f.tiempo_ms_mediana for f in halladas], 3),
-    ]
     columnas = st.columns(3)
-    for columna, (titulo, valores, cifras) in zip(columnas, metricas):
+    for columna, (titulo, atributo, cifras) in zip(columnas, GRAFICOS):
+        valores = [getattr(fila, atributo) for fila in halladas]
         figura = px.bar(
             x=nombres,
             y=valores,
@@ -643,7 +817,7 @@ def render(red: RedCargada) -> None:
     if modo == LIBRE:
         _procesar_clic(red, punto)
 
-    if not comparacion:
+    if not comparacion or origen is None or destino is None:
         return
     contexto = {
         "Zona": red.zona.nombre,
@@ -656,7 +830,7 @@ def render(red: RedCargada) -> None:
     }
     st.divider()
     st.subheader("Resultados")
-    _mostrar_tabla(comparacion, contexto)
+    _mostrar_tabla(comparacion, contexto, red.grafo, origen, destino)
     search_trees.render(red, comparacion, origen, destino, COLORES)
     st.subheader("Gráficos y lectura")
     _mostrar_graficos(comparacion)
