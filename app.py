@@ -50,11 +50,17 @@ def main() -> None:
 
     red, previa = shared.configurar_zona()
 
-    st.sidebar.divider()
-    st.sidebar.caption(
-        "Trabajo integrador · Inteligencia Artificial y Sistemas Expertos\n\n"
-        "Datos viales: OpenStreetMap vía OSMnx."
+    # El pie va al final de la barra: ocupa el alto que dejan libre los
+    # controles (unos 860 px) y, en pantallas bajas, conserva una separación.
+    st.html(
+        "<style>.st-key-pie_barra { margin-top: max(1rem, calc(100vh - 860px)); }</style>"
     )
+    with st.sidebar.container(key="pie_barra"):
+        st.divider()
+        st.caption(
+            "Trabajo integrador · Inteligencia Artificial y Sistemas Expertos\n\n"
+            "Datos viales: OpenStreetMap vía OSMnx."
+        )
 
     # Mientras la zona elegida no esté cargada se la muestra en el mapa; el
     # trabajo sobre la zona anterior se conserva.
